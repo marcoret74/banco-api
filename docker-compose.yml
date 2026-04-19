@@ -1,0 +1,101 @@
+version: '3.8'
+
+# ===========================================
+# Docker Compose para Banco API
+# ===========================================
+# Incluye: App + PostgreSQL + Redis
+
+services:
+  # -------------------------------------------
+  # Servicio: API (Nuestra aplicación)
+  # -------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: banco-api
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgresql://banco:banco123@db:5432/banco
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - banco-network
+    restart: unless-stopped
+    volumes:
+      - ./src:/app/src:ro  # Solo lectura para desarrollo
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # -------------------------------------------
+  # Servicio: PostgreSQL (Base de datos)
+  # -------------------------------------------
+  db:
+    image: postgres:15-alpine
+    container_name: banco-db
+    environment:
+      - POSTGRES_USER=banco
+      - POSTGRES_PASSWORD=banco123
+      - POSTGRES_DB=banco
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - banco-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banco -d banco"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # -------------------------------------------
+  # Servicio: Redis (Cache)
+  # -------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: banco-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - banco-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+# -------------------------------------------
+# Volúmenes persistentes
+# -------------------------------------------
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+# -------------------------------------------
+# Redes
+# -------------------------------------------
+networks:
+  banco-network:
+    driver: bridge
